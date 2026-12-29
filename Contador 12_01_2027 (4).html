@@ -1,0 +1,1067 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Contador — 12/01/2027</title>
+  <style>
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0c0903;
+      color: #ffffff;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Full-viewport layered canvases */
+    .scene-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      pointer-events: none;
+    }
+
+    #bgCanvas {
+      z-index: 1;
+    }
+
+    #fgCanvas {
+      z-index: 15;
+    }
+
+    #grainCanvas {
+      z-index: 20;
+      opacity: 0.2;
+      mix-blend-mode: overlay;
+    }
+
+    /* Radial vignette for cinematic depth */
+    .vignette {
+      position: fixed;
+      inset: 0;
+      z-index: 5;
+      pointer-events: none;
+      background: radial-gradient(
+        circle at 50% 50%,
+        rgba(0, 0, 0, 0) 30%,
+        rgba(10, 7, 2, 0.56) 76%,
+        rgba(5, 3, 1, 0.9) 100%
+      );
+    }
+
+    /* Dead-centered countdown container */
+    .countdown-wrapper {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 1rem;
+      pointer-events: none;
+    }
+
+    .countdown-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      gap: clamp(0.15rem, 1.1vw, 0.85rem);
+    }
+
+    .unit-block {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: clamp(3.2rem, 9.5vw, 8.2rem);
+      flex-shrink: 0;
+    }
+
+    .digits {
+      font-size: clamp(2.1rem, 6.4vw, 5.4rem);
+      font-weight: 400;
+      line-height: 1;
+      letter-spacing: 0.14em;
+      padding-left: 0.14em;
+      color: #ffffff;
+      font-variant-numeric: tabular-nums;
+      text-shadow:
+        0 0 18px rgba(254, 240, 138, 0.5),
+        0 0 46px rgba(234, 179, 8, 0.26),
+        0 2px 14px rgba(0, 0, 0, 0.92);
+    }
+
+    .separator {
+      font-size: clamp(1.8rem, 5.2vw, 4.4rem);
+      font-weight: 300;
+      line-height: 1;
+      color: rgba(254, 240, 138, 0.72);
+      text-shadow:
+        0 0 14px rgba(250, 204, 21, 0.5),
+        0 2px 10px rgba(0, 0, 0, 0.9);
+      transform: translateY(-0.04em);
+    }
+
+    .unit-label {
+      margin-top: clamp(0.45rem, 1vw, 0.8rem);
+      font-size: clamp(0.5rem, 0.85vw, 0.72rem);
+      font-weight: 500;
+      letter-spacing: 0.26em;
+      padding-left: 0.26em;
+      text-transform: uppercase;
+      color: rgba(254, 243, 199, 0.78);
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+    }
+
+    @keyframes tickGlow {
+      0% {
+        transform: scale(1.06);
+        text-shadow:
+          0 0 28px rgba(254, 249, 195, 0.96),
+          0 0 64px rgba(234, 179, 8, 0.68),
+          0 2px 14px rgba(0, 0, 0, 0.9);
+      }
+      100% {
+        transform: scale(1);
+        text-shadow:
+          0 0 18px rgba(254, 240, 138, 0.5),
+          0 0 46px rgba(234, 179, 8, 0.26),
+          0 2px 14px rgba(0, 0, 0, 0.92);
+      }
+    }
+
+    .tick-glow {
+      animation: tickGlow 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .finished-banner {
+      display: none;
+      margin-top: 1.5rem;
+      font-size: clamp(0.85rem, 1.8vw, 1.25rem);
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      color: #fde047;
+      text-shadow: 0 0 18px rgba(250, 204, 21, 0.6);
+    }
+
+    /* Single minimal discreet audio button (no backdrop-filter blur) */
+    .audio-btn {
+      position: fixed;
+      top: 1rem;
+      right: 1rem;
+      z-index: 30;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.55rem 0.95rem;
+      border-radius: 9999px;
+      border: 1px solid rgba(250, 204, 21, 0.4);
+      background-color: rgba(18, 13, 4, 0.86);
+      color: #fef3c7;
+      font-size: 0.75rem;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      cursor: pointer;
+      transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+    }
+
+    .audio-btn:hover {
+      background-color: rgba(45, 32, 8, 0.94);
+      border-color: rgba(250, 204, 21, 0.8);
+    }
+
+    .audio-btn:active {
+      transform: scale(0.96);
+    }
+
+    .audio-btn.active {
+      border-color: #facc15;
+      background-color: rgba(113, 63, 18, 0.76);
+      color: #fef9c3;
+    }
+
+    .audio-btn svg {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+    }
+
+    @media (max-width: 480px) {
+      .unit-block {
+        width: clamp(2.85rem, 15vw, 3.6rem);
+      }
+
+      .digits {
+        font-size: clamp(1.55rem, 8.2vw, 2.2rem);
+        letter-spacing: 0.08em;
+        padding-left: 0.08em;
+      }
+
+      .separator {
+        font-size: clamp(1.3rem, 6.8vw, 1.9rem);
+      }
+
+      .unit-label {
+        font-size: 0.44rem;
+        letter-spacing: 0.14em;
+        padding-left: 0.14em;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Layered canvases -->
+  <canvas id="bgCanvas" class="scene-canvas"></canvas>
+  <div class="vignette"></div>
+
+  <!-- Dead-centered countdown display -->
+  <main class="countdown-wrapper" aria-live="polite">
+    <div class="countdown-row">
+      <div class="unit-block">
+        <span id="monthsVal" class="digits">00</span>
+        <span class="unit-label">MESES</span>
+      </div>
+      <span class="separator" aria-hidden="true">:</span>
+      <div class="unit-block">
+        <span id="daysVal" class="digits">00</span>
+        <span class="unit-label">DIAS</span>
+      </div>
+      <span class="separator" aria-hidden="true">:</span>
+      <div class="unit-block">
+        <span id="hoursVal" class="digits">00</span>
+        <span class="unit-label">HORAS</span>
+      </div>
+      <span class="separator" aria-hidden="true">:</span>
+      <div class="unit-block">
+        <span id="minutesVal" class="digits">00</span>
+        <span class="unit-label">MIN</span>
+      </div>
+      <span class="separator" aria-hidden="true">:</span>
+      <div class="unit-block">
+        <span id="secondsVal" class="digits">00</span>
+        <span class="unit-label">SEG</span>
+      </div>
+    </div>
+    <div id="finishedBanner" class="finished-banner">CHEGOU O DIA 12/01/2027</div>
+  </main>
+
+  <canvas id="fgCanvas" class="scene-canvas"></canvas>
+  <canvas id="grainCanvas" class="scene-canvas"></canvas>
+
+  <!-- Single minimal audio toggle button -->
+  <button id="toggleSoundBtn" class="audio-btn" type="button" aria-pressed="false">
+    <svg id="soundIconOff" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+      <line x1="23" y1="9" x2="17" y2="15"></line>
+      <line x1="17" y1="9" x2="23" y2="15"></line>
+    </svg>
+    <svg id="soundIconOn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+      <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+      <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+    </svg>
+    <span id="soundBtnLabel">Ativar som</span>
+  </button>
+
+  <script>
+    (function () {
+      "use strict";
+
+      /* ---------------------------------------------------------------
+         DOM References
+      --------------------------------------------------------------- */
+      const bgCanvas = document.getElementById("bgCanvas");
+      const fgCanvas = document.getElementById("fgCanvas");
+      const grainCanvas = document.getElementById("grainCanvas");
+
+      const bgCtx = bgCanvas.getContext("2d", { alpha: false });
+      const fgCtx = fgCanvas.getContext("2d");
+      const grainCtx = grainCanvas.getContext("2d");
+
+      const monthsEl = document.getElementById("monthsVal");
+      const daysEl = document.getElementById("daysVal");
+      const hoursEl = document.getElementById("hoursVal");
+      const minutesEl = document.getElementById("minutesVal");
+      const secondsEl = document.getElementById("secondsVal");
+      const finishedBanner = document.getElementById("finishedBanner");
+
+      const toggleSoundBtn = document.getElementById("toggleSoundBtn");
+      const soundBtnLabel = document.getElementById("soundBtnLabel");
+      const soundIconOff = document.getElementById("soundIconOff");
+      const soundIconOn = document.getElementById("soundIconOn");
+
+      /* ---------------------------------------------------------------
+         Countdown Target: January 12, 2027 at 00:00:00 local time
+      --------------------------------------------------------------- */
+      const TARGET_DATE = new Date(2027, 0, 12, 0, 0, 0, 0);
+
+      let lastSecond = null;
+      let isFinished = false;
+      let tickFlash = 0;
+
+      // Rotating clock state
+      let bgAngle = 0;
+      let targetStepAngle = 0;
+      let driftAngle = 0;
+      const STEP_RAD = (Math.PI * 2) / 60; // 6 degrees per second
+      const DRIFT_SPEED = 0.018; // subtle continuous clockwise drift (rad/s)
+
+      /* ---------------------------------------------------------------
+         Viewport & DPR (capped at 1.5 for locked 60 FPS)
+      --------------------------------------------------------------- */
+      let width = window.innerWidth;
+      let height = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      let cx = width * 0.5;
+      let cy = height * 0.5;
+      let bezelRadius = Math.min(width, height) * 0.36;
+
+      /* ---------------------------------------------------------------
+         Offscreen Caches
+      --------------------------------------------------------------- */
+      const staticBgCanvas = document.createElement("canvas");
+      const staticBgCtx = staticBgCanvas.getContext("2d", { alpha: false });
+      let staticBgSize = 0;
+      let staticBgHalf = 0;
+
+      const GLASS_PALETTE = [
+        [254, 240, 138],
+        [250, 204, 21],
+        [234, 179, 8],
+        [202, 138, 4],
+        [161, 98, 7],
+        [253, 224, 71],
+        [133, 77, 14]
+      ];
+
+      let dustSprites = [];
+      let shardSprites = [];
+
+      function createDustSprites() {
+        const colors = [
+          [254, 249, 195],
+          [253, 224, 71],
+          [250, 204, 21],
+          [234, 179, 8]
+        ];
+        dustSprites = colors.map(function (rgb) {
+          const size = 64;
+          const half = size * 0.5;
+          const c = document.createElement("canvas");
+          c.width = size;
+          c.height = size;
+          const g = c.getContext("2d");
+
+          const grad = g.createRadialGradient(half, half, 0, half, half, half);
+          grad.addColorStop(0, "rgba(255, 255, 255, 1)");
+          grad.addColorStop(0.22, "rgba(" + rgb[0] + ", " + rgb[1] + ", " + rgb[2] + ", 0.86)");
+          grad.addColorStop(0.55, "rgba(" + rgb[0] + ", " + rgb[1] + ", " + rgb[2] + ", 0.22)");
+          grad.addColorStop(1, "rgba(" + rgb[0] + ", " + rgb[1] + ", " + rgb[2] + ", 0)");
+
+          g.fillStyle = grad;
+          g.fillRect(0, 0, size, size);
+          return c;
+        });
+      }
+
+      function createShardSprites() {
+        shardSprites = [];
+        for (let v = 0; v < 5; v++) {
+          const size = 128;
+          const half = size * 0.5;
+          const c = document.createElement("canvas");
+          c.width = size;
+          c.height = size;
+          const g = c.getContext("2d");
+
+          const points = [];
+          const count = 4 + (v % 2);
+          for (let i = 0; i < count; i++) {
+            const ang = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
+            const radX = 34 + Math.random() * 14;
+            const radY = 14 + Math.random() * 18;
+            points.push({
+              x: half + Math.cos(ang) * radX,
+              y: half + Math.sin(ang) * radY
+            });
+          }
+
+          const halo = g.createRadialGradient(half, half, 4, half, half, half);
+          halo.addColorStop(0, "rgba(254, 240, 138, 0.36)");
+          halo.addColorStop(0.5, "rgba(250, 204, 21, 0.12)");
+          halo.addColorStop(1, "rgba(250, 204, 21, 0)");
+          g.fillStyle = halo;
+          g.fillRect(0, 0, size, size);
+
+          const fillGrad = g.createLinearGradient(16, 16, size - 16, size - 16);
+          fillGrad.addColorStop(0, "rgba(254, 249, 195, 0.72)");
+          fillGrad.addColorStop(0.45, "rgba(250, 204, 21, 0.35)");
+          fillGrad.addColorStop(1, "rgba(161, 98, 7, 0.18)");
+
+          g.beginPath();
+          g.moveTo(points[0].x, points[0].y);
+          for (let i = 1; i < points.length; i++) {
+            g.lineTo(points[i].x, points[i].y);
+          }
+          g.closePath();
+          g.fillStyle = fillGrad;
+          g.fill();
+
+          g.lineWidth = 1.6;
+          g.strokeStyle = "rgba(254, 249, 195, 0.85)";
+          g.stroke();
+
+          g.beginPath();
+          g.moveTo(points[0].x, points[0].y);
+          g.lineTo(points[2].x, points[2].y);
+          g.lineWidth = 0.9;
+          g.strokeStyle = "rgba(255, 255, 255, 0.45)";
+          g.stroke();
+
+          shardSprites.push(c);
+        }
+      }
+
+      function buildFilmGrain() {
+        const tile = document.createElement("canvas");
+        const tileSize = 128;
+        tile.width = tileSize;
+        tile.height = tileSize;
+        const tctx = tile.getContext("2d");
+        const img = tctx.createImageData(tileSize, tileSize);
+        const data = img.data;
+
+        for (let i = 0; i < data.length; i += 4) {
+          const v = (Math.random() * 255) | 0;
+          data[i] = v;
+          data[i + 1] = (v * 0.96) | 0;
+          data[i + 2] = (v * 0.82) | 0;
+          data[i + 3] = 48;
+        }
+        tctx.putImageData(img, 0, 0);
+
+        grainCtx.clearRect(0, 0, width, height);
+        const pattern = grainCtx.createPattern(tile, "repeat");
+        if (pattern) {
+          grainCtx.fillStyle = pattern;
+          grainCtx.fillRect(0, 0, width, height);
+        }
+      }
+
+      function buildStaticBackground() {
+        staticBgSize = Math.ceil(Math.hypot(width, height) * 1.15);
+        staticBgHalf = staticBgSize * 0.5;
+        staticBgCanvas.width = staticBgSize;
+        staticBgCanvas.height = staticBgSize;
+
+        const m = staticBgCtx;
+        const scx = staticBgHalf;
+        const scy = staticBgHalf;
+
+        m.fillStyle = "#0c0903";
+        m.fillRect(0, 0, staticBgSize, staticBgSize);
+
+        const maxDist = staticBgHalf * 1.05;
+        const ringStep = Math.max(46, Math.min(82, bezelRadius * 0.28));
+
+        // 1. Stained-glass mosaic border
+        let rInner = bezelRadius * 0.96;
+        let ringIndex = 0;
+
+        while (rInner < maxDist) {
+          const rOuter = rInner + ringStep * (0.72 + Math.random() * 0.58);
+          const circumference = 2 * Math.PI * ((rInner + rOuter) * 0.5);
+          const segments = Math.max(12, Math.floor(circumference / (ringStep * 1.12)));
+          const angleStep = (Math.PI * 2) / segments;
+          const phase = ringIndex * 0.37;
+
+          for (let i = 0; i < segments; i++) {
+            const a0 = phase + i * angleStep + (Math.random() - 0.5) * angleStep * 0.22;
+            const a1 = phase + (i + 1) * angleStep + (Math.random() - 0.5) * angleStep * 0.22;
+
+            const p1r = rInner + (Math.random() - 0.5) * 14;
+            const p2r = rInner + (Math.random() - 0.5) * 14;
+            const p3r = rOuter + (Math.random() - 0.5) * 18;
+            const p4r = rOuter + (Math.random() - 0.5) * 18;
+
+            const x1 = scx + Math.cos(a0) * p1r;
+            const y1 = scy + Math.sin(a0) * p1r;
+            const x2 = scx + Math.cos(a1) * p2r;
+            const y2 = scy + Math.sin(a1) * p2r;
+            const x3 = scx + Math.cos(a1) * p3r;
+            const y3 = scy + Math.sin(a1) * p3r;
+            const x4 = scx + Math.cos(a0) * p4r;
+            const y4 = scy + Math.sin(a0) * p4r;
+
+            const midX = (x1 + x2 + x3 + x4) * 0.25;
+            const midY = (y1 + y2 + y3 + y4) * 0.25;
+
+            const rgb = GLASS_PALETTE[Math.floor(Math.random() * GLASS_PALETTE.length)];
+            const alpha = Math.min(0.88, 0.24 + Math.random() * 0.62);
+
+            const grad = m.createRadialGradient(
+              midX + (Math.random() - 0.5) * 16,
+              midY + (Math.random() - 0.5) * 16,
+              2,
+              midX,
+              midY,
+              ringStep * 1.15
+            );
+            grad.addColorStop(0, "rgba(" + rgb[0] + ", " + rgb[1] + ", " + rgb[2] + ", " + alpha.toFixed(2) + ")");
+            grad.addColorStop(
+              0.65,
+              "rgba(" +
+                Math.floor(rgb[0] * 0.58) +
+                ", " +
+                Math.floor(rgb[1] * 0.5) +
+                ", " +
+                Math.floor(rgb[2] * 0.25) +
+                ", " +
+                (alpha * 0.85).toFixed(2) +
+                ")"
+            );
+            grad.addColorStop(1, "rgba(38, 26, 6, 0.92)");
+
+            m.beginPath();
+            m.moveTo(x1, y1);
+            m.lineTo(x2, y2);
+            m.lineTo(x3, y3);
+            m.lineTo(x4, y4);
+            m.closePath();
+            m.fillStyle = grad;
+            m.fill();
+
+            m.lineWidth = 4.2;
+            m.strokeStyle = "#0d0903";
+            m.stroke();
+
+            m.lineWidth = 0.9;
+            m.strokeStyle = "rgba(254, 249, 195, " + (0.14 + Math.random() * 0.22).toFixed(2) + ")";
+            m.stroke();
+          }
+
+          rInner = rOuter - 2;
+          ringIndex++;
+        }
+
+        // 2. Dark central clock dial recess
+        const centerGrad = m.createRadialGradient(scx, scy, bezelRadius * 0.14, scx, scy, bezelRadius * 1.05);
+        centerGrad.addColorStop(0, "rgba(18, 13, 5, 0.96)");
+        centerGrad.addColorStop(0.7, "rgba(12, 9, 3, 0.98)");
+        centerGrad.addColorStop(0.96, "rgba(8, 6, 2, 1)");
+        centerGrad.addColorStop(1, "rgba(8, 6, 2, 0)");
+
+        m.beginPath();
+        m.arc(scx, scy, bezelRadius * 1.05, 0, Math.PI * 2);
+        m.fillStyle = centerGrad;
+        m.fill();
+
+        const rimGlow = m.createRadialGradient(scx, scy, bezelRadius * 0.92, scx, scy, bezelRadius * 1.18);
+        rimGlow.addColorStop(0, "rgba(250, 204, 21, 0)");
+        rimGlow.addColorStop(0.5, "rgba(250, 204, 21, 0.18)");
+        rimGlow.addColorStop(1, "rgba(250, 204, 21, 0)");
+        m.beginPath();
+        m.arc(scx, scy, bezelRadius * 1.2, 0, Math.PI * 2);
+        m.fillStyle = rimGlow;
+        m.fill();
+
+        // 3. Diagonal volumetric golden light rays
+        m.save();
+        m.globalCompositeOperation = "screen";
+        for (let i = 0; i < 4; i++) {
+          const rayX = scx - staticBgSize * 0.24 + i * (staticBgSize * 0.16);
+          const rayWidth = 110 + i * 36;
+
+          m.save();
+          m.translate(rayX, 0);
+          m.rotate(0.46 + (i - 1.5) * 0.025);
+
+          const rayGrad = m.createLinearGradient(0, 0, rayWidth, 0);
+          rayGrad.addColorStop(0, "rgba(254, 240, 138, 0)");
+          rayGrad.addColorStop(0.5, "rgba(250, 204, 21, 0.08)");
+          rayGrad.addColorStop(1, "rgba(254, 240, 138, 0)");
+
+          m.fillStyle = rayGrad;
+          m.fillRect(0, 0, rayWidth, staticBgSize * 1.4);
+          m.restore();
+        }
+        m.restore();
+
+        // 4. Metallic clock bezel & 60 tick marks
+        const r = bezelRadius;
+        m.save();
+        m.translate(scx, scy);
+
+        m.beginPath();
+        m.arc(0, 0, r * 1.015, 0, Math.PI * 2);
+        m.lineWidth = Math.max(8, r * 0.042);
+        const bezelGrad = m.createLinearGradient(-r, -r, r, r);
+        bezelGrad.addColorStop(0, "#473712");
+        bezelGrad.addColorStop(0.3, "#1f1708");
+        bezelGrad.addColorStop(0.5, "#6b5218");
+        bezelGrad.addColorStop(0.75, "#191206");
+        bezelGrad.addColorStop(1, "#3d2e0f");
+        m.strokeStyle = bezelGrad;
+        m.stroke();
+
+        m.beginPath();
+        m.arc(0, 0, r * 0.985, 0, Math.PI * 2);
+        m.lineWidth = 1.5;
+        m.strokeStyle = "rgba(254, 240, 138, 0.42)";
+        m.stroke();
+
+        m.beginPath();
+        m.arc(0, 0, r * 1.045, 0, Math.PI * 2);
+        m.lineWidth = 1.2;
+        m.strokeStyle = "rgba(250, 204, 21, 0.2)";
+        m.stroke();
+
+        for (let i = 0; i < 60; i++) {
+          const ang = (i / 60) * Math.PI * 2;
+          const isHour = i % 5 === 0;
+          const innerTick = isHour ? r * 0.87 : r * 0.92;
+          const outerTick = r * 0.968;
+
+          m.beginPath();
+          m.moveTo(Math.cos(ang) * innerTick, Math.sin(ang) * innerTick);
+          m.lineTo(Math.cos(ang) * outerTick, Math.sin(ang) * outerTick);
+          m.lineWidth = isHour ? 2.6 : 1.1;
+          m.strokeStyle = isHour
+            ? "rgba(254, 240, 138, 0.78)"
+            : "rgba(250, 204, 21, 0.34)";
+          m.stroke();
+        }
+
+        m.beginPath();
+        m.arc(0, 0, r * 0.78, 0, Math.PI * 2);
+        m.setLineDash([4, 10]);
+        m.lineWidth = 1;
+        m.strokeStyle = "rgba(250, 204, 21, 0.16)";
+        m.stroke();
+        m.setLineDash([]);
+
+        m.restore();
+      }
+
+      /* ---------------------------------------------------------------
+         Dynamic Particles & Polygonal Shards (60 FPS, zero shadowBlur)
+      --------------------------------------------------------------- */
+      const dustParticles = [];
+      const shards = [];
+
+      function initParticles() {
+        dustParticles.length = 0;
+        shards.length = 0;
+
+        const dustCount = Math.min(72, Math.max(36, Math.floor((width * height) / 18000)));
+        for (let i = 0; i < dustCount; i++) {
+          dustParticles.push({
+            x: Math.random() * width,
+            y: Math.random() * height,
+            vx: (Math.random() - 0.5) * 60,
+            vy: -32 - Math.random() * 68,
+            size: 10 + Math.random() * 26,
+            alpha: 0.25 + Math.random() * 0.65,
+            phase: Math.random() * Math.PI * 2,
+            swaySpeed: 1.4 + Math.random() * 2.2,
+            swayAmp: 16 + Math.random() * 28,
+            spriteIndex: i % dustSprites.length
+          });
+        }
+
+        const shardCount = width < 640 ? 12 : 20;
+        for (let i = 0; i < shardCount; i++) {
+          shards.push({
+            x: Math.random() * width,
+            y: Math.random() * height,
+            vx: (Math.random() - 0.5) * 85,
+            vy: (Math.random() - 0.5) * 85 - 16,
+            rot: Math.random() * Math.PI * 2,
+            vRot: (Math.random() - 0.5) * 1.6,
+            scale: 0.42 + Math.random() * 0.95,
+            alpha: 0.35 + Math.random() * 0.55,
+            spriteIndex: i % shardSprites.length,
+            isForeground: i % 3 === 0
+          });
+        }
+      }
+
+      function resize() {
+        width = window.innerWidth;
+        height = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        cx = width * 0.5;
+        cy = height * 0.5;
+        bezelRadius = Math.min(width, height) * 0.36;
+
+        [bgCanvas, fgCanvas, grainCanvas].forEach(function (canvas) {
+          canvas.width = Math.floor(width * dpr);
+          canvas.height = Math.floor(height * dpr);
+          const context = canvas.getContext("2d");
+          context.setTransform(dpr, 0, 0, dpr, 0, 0);
+        });
+
+        buildStaticBackground();
+        buildFilmGrain();
+        initParticles();
+      }
+
+      /* ---------------------------------------------------------------
+         Built-in Web Audio API Cinematic Clock Hit
+         (Deep cavernous sub + metallic click + long dark hall reverb)
+      --------------------------------------------------------------- */
+      let audioCtx = null;
+      let reverbBuffer = null;
+      let soundEnabled = false;
+      let tickParity = 0;
+
+      function ensureAudioContext() {
+        if (!audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          audioCtx = new AudioContextClass();
+          reverbBuffer = createDarkReverbImpulse(audioCtx, 1.9, 2.6);
+        }
+        if (audioCtx.state === "suspended") {
+          audioCtx.resume();
+        }
+      }
+
+      function createDarkReverbImpulse(ctx, duration, decay) {
+        const sampleRate = ctx.sampleRate;
+        const length = Math.floor(sampleRate * duration);
+        const impulse = ctx.createBuffer(2, length, sampleRate);
+
+        for (let ch = 0; ch < 2; ch++) {
+          const data = impulse.getChannelData(ch);
+          for (let i = 0; i < length; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, decay);
+          }
+        }
+        return impulse;
+      }
+
+      function playCinematicTick() {
+        if (!soundEnabled || !audioCtx || audioCtx.state !== "running") {
+          return;
+        }
+
+        const now = audioCtx.currentTime;
+        const isTick = tickParity % 2 === 0;
+        tickParity++;
+
+        const master = audioCtx.createGain();
+        master.gain.setValueAtTime(0.8, now);
+
+        const dryGain = audioCtx.createGain();
+        dryGain.gain.setValueAtTime(0.85, now);
+
+        const wetGain = audioCtx.createGain();
+        wetGain.gain.setValueAtTime(0.5, now);
+
+        const reverbFilter = audioCtx.createBiquadFilter();
+        reverbFilter.type = "lowpass";
+        reverbFilter.frequency.setValueAtTime(2000, now);
+
+        const convolver = audioCtx.createConvolver();
+        convolver.buffer = reverbBuffer;
+
+        master.connect(dryGain);
+        dryGain.connect(audioCtx.destination);
+
+        master.connect(convolver);
+        convolver.connect(reverbFilter);
+        reverbFilter.connect(wetGain);
+        wetGain.connect(audioCtx.destination);
+
+        // 1. Crisp metallic transient click
+        const clickOsc = audioCtx.createOscillator();
+        const clickGain = audioCtx.createGain();
+        clickOsc.type = "triangle";
+        clickOsc.frequency.setValueAtTime(isTick ? 3200 : 2800, now);
+        clickOsc.frequency.exponentialRampToValueAtTime(isTick ? 880 : 740, now + 0.028);
+
+        clickGain.gain.setValueAtTime(0.32, now);
+        clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
+
+        clickOsc.connect(clickGain);
+        clickGain.connect(master);
+        clickOsc.start(now);
+        clickOsc.stop(now + 0.04);
+
+        // 2. Escapement noise snap
+        const noiseLen = Math.floor(audioCtx.sampleRate * 0.024);
+        const noiseBuf = audioCtx.createBuffer(1, noiseLen, audioCtx.sampleRate);
+        const noiseData = noiseBuf.getChannelData(0);
+        for (let i = 0; i < noiseLen; i++) {
+          noiseData[i] = (Math.random() * 2 - 1) * (1 - i / noiseLen);
+        }
+
+        const noiseSrc = audioCtx.createBufferSource();
+        noiseSrc.buffer = noiseBuf;
+
+        const bp = audioCtx.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.frequency.setValueAtTime(isTick ? 5200 : 4600, now);
+        bp.Q.setValueAtTime(1.6, now);
+
+        const noiseGain = audioCtx.createGain();
+        noiseGain.gain.setValueAtTime(0.42, now);
+        noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.024);
+
+        noiseSrc.connect(bp);
+        bp.connect(noiseGain);
+        noiseGain.connect(master);
+        noiseSrc.start(now);
+
+        // 3. Metallic gong/clock body
+        const bodyOsc = audioCtx.createOscillator();
+        const bodyGain = audioCtx.createGain();
+        bodyOsc.type = "triangle";
+        bodyOsc.frequency.setValueAtTime(isTick ? 440 : 380, now);
+        bodyOsc.frequency.exponentialRampToValueAtTime(135, now + 0.22);
+
+        bodyGain.gain.setValueAtTime(0.26, now);
+        bodyGain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+
+        bodyOsc.connect(bodyGain);
+        bodyGain.connect(master);
+        bodyOsc.start(now);
+        bodyOsc.stop(now + 0.5);
+
+        // 4. Deep cavernous sub thump
+        const subOsc = audioCtx.createOscillator();
+        const subGain = audioCtx.createGain();
+        subOsc.type = "sine";
+        subOsc.frequency.setValueAtTime(isTick ? 96 : 86, now);
+        subOsc.frequency.exponentialRampToValueAtTime(28, now + 0.72);
+
+        subGain.gain.setValueAtTime(0.7, now);
+        subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+
+        subOsc.connect(subGain);
+        subGain.connect(master);
+        subOsc.start(now);
+        subOsc.stop(now + 1.0);
+      }
+
+      function updateSoundUI() {
+        toggleSoundBtn.classList.toggle("active", soundEnabled);
+        toggleSoundBtn.setAttribute("aria-pressed", String(soundEnabled));
+        soundBtnLabel.textContent = soundEnabled ? "Som ligado" : "Ativar som";
+        soundIconOff.style.display = soundEnabled ? "none" : "block";
+        soundIconOn.style.display = soundEnabled ? "block" : "none";
+      }
+
+      toggleSoundBtn.addEventListener("click", function () {
+        soundEnabled = !soundEnabled;
+        if (soundEnabled) {
+          ensureAudioContext();
+          playCinematicTick();
+        }
+        updateSoundUI();
+      });
+
+      /* ---------------------------------------------------------------
+         Countdown Calculation
+      --------------------------------------------------------------- */
+      function pad2(value) {
+        return String(Math.max(0, value)).padStart(2, "0");
+      }
+
+      function computeRemaining(now, target) {
+        if (now >= target) {
+          return { finished: true, months: 0, days: 0, hours: 0, minutes: 0, seconds: 0 };
+        }
+
+        let months =
+          (target.getFullYear() - now.getFullYear()) * 12 +
+          (target.getMonth() - now.getMonth());
+
+        const anchor = new Date(now.getTime());
+        anchor.setMonth(anchor.getMonth() + months);
+
+        if (anchor > target) {
+          months--;
+          anchor.setTime(now.getTime());
+          anchor.setMonth(anchor.getMonth() + months);
+        }
+
+        const diffMs = Math.max(0, target.getTime() - anchor.getTime());
+        const totalSeconds = Math.floor(diffMs / 1000);
+
+        return {
+          finished: false,
+          months: months,
+          days: Math.floor(totalSeconds / 86400),
+          hours: Math.floor((totalSeconds % 86400) / 3600),
+          minutes: Math.floor((totalSeconds % 3600) / 60),
+          seconds: totalSeconds % 60
+        };
+      }
+
+      function updateCountdown() {
+        const now = new Date();
+        const r = computeRemaining(now, TARGET_DATE);
+
+        monthsEl.textContent = pad2(r.months);
+        daysEl.textContent = pad2(r.days);
+        hoursEl.textContent = pad2(r.hours);
+        minutesEl.textContent = pad2(r.minutes);
+        secondsEl.textContent = pad2(r.seconds);
+
+        if (r.finished && !isFinished) {
+          isFinished = true;
+          finishedBanner.style.display = "block";
+        }
+
+        if (!r.finished && lastSecond !== null && lastSecond !== r.seconds) {
+          tickFlash = 1;
+          targetStepAngle += STEP_RAD; // crisp 6-degree mechanical step
+          secondsEl.classList.remove("tick-glow");
+          void secondsEl.offsetWidth;
+          secondsEl.classList.add("tick-glow");
+
+          playCinematicTick();
+        }
+        lastSecond = r.seconds;
+      }
+
+      /* ---------------------------------------------------------------
+         60 FPS Render Loop (delta-time driven)
+      --------------------------------------------------------------- */
+      let lastFrameTime = 0;
+
+      function updateAndDrawParticles(ctx, dt, isForeground, timeSec) {
+        const pulse = 1 + tickFlash * 0.16;
+
+        if (!isForeground) {
+          for (let i = 0; i < dustParticles.length; i++) {
+            const p = dustParticles[i];
+            p.x += (p.vx + Math.sin(timeSec * p.swaySpeed + p.phase) * p.swayAmp) * dt;
+            p.y += p.vy * dt;
+
+            if (p.y < -40) {
+              p.y = height + 40;
+              p.x = Math.random() * width;
+            }
+            if (p.x < -40) {
+              p.x = width + 40;
+            } else if (p.x > width + 40) {
+              p.x = -40;
+            }
+
+            const drawSize = p.size * pulse;
+            const sprite = dustSprites[p.spriteIndex];
+            ctx.globalAlpha = Math.min(1, p.alpha * (0.88 + tickFlash * 0.28));
+            ctx.drawImage(sprite, p.x - drawSize * 0.5, p.y - drawSize * 0.5, drawSize, drawSize);
+          }
+          ctx.globalAlpha = 1;
+        }
+
+        for (let i = 0; i < shards.length; i++) {
+          const s = shards[i];
+          if (s.isForeground !== isForeground) {
+            continue;
+          }
+
+          s.x += s.vx * dt;
+          s.y += s.vy * dt;
+          s.rot += s.vRot * dt;
+
+          const pad = 90;
+          if (s.x < -pad) s.x = width + pad;
+          if (s.x > width + pad) s.x = -pad;
+          if (s.y < -pad) s.y = height + pad;
+          if (s.y > height + pad) s.y = -pad;
+
+          const drawSize = 128 * s.scale * (1 + tickFlash * 0.06);
+          const sprite = shardSprites[s.spriteIndex];
+
+          ctx.save();
+          ctx.translate(s.x, s.y);
+          ctx.rotate(s.rot);
+          ctx.globalAlpha = Math.min(1, s.alpha * (0.9 + tickFlash * 0.22));
+          ctx.drawImage(sprite, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
+          ctx.restore();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      function render(time) {
+        if (!lastFrameTime) {
+          lastFrameTime = time;
+        }
+        const dt = Math.min(0.05, Math.max(0.001, (time - lastFrameTime) * 0.001));
+        lastFrameTime = time;
+        const timeSec = time * 0.001;
+
+        tickFlash *= Math.pow(0.91, dt * 60);
+
+        // Smooth continuous drift + crisp 6-degree step per tick
+        driftAngle += DRIFT_SPEED * (isFinished ? 2.4 : 1) * dt;
+        const targetTotalAngle = driftAngle + targetStepAngle;
+        const ease = 1 - Math.exp(-9.5 * dt);
+        bgAngle += (targetTotalAngle - bgAngle) * ease;
+
+        // 1. Draw rotated cached stained-glass mosaic + bezel + rays
+        bgCtx.save();
+        bgCtx.translate(cx, cy);
+        bgCtx.rotate(bgAngle);
+        bgCtx.drawImage(staticBgCanvas, -staticBgHalf, -staticBgHalf);
+        bgCtx.restore();
+
+        // 2. Subtle golden tick flash
+        if (tickFlash > 0.02) {
+          bgCtx.save();
+          bgCtx.globalCompositeOperation = "screen";
+          bgCtx.fillStyle = "rgba(250, 204, 21, " + (tickFlash * 0.08).toFixed(3) + ")";
+          bgCtx.fillRect(0, 0, width, height);
+          bgCtx.restore();
+        }
+
+        // 3. Background dust particles & back shards
+        bgCtx.save();
+        bgCtx.globalCompositeOperation = "screen";
+        updateAndDrawParticles(bgCtx, dt, false, timeSec);
+        bgCtx.restore();
+
+        // 4. Foreground crystal shards
+        fgCtx.clearRect(0, 0, width, height);
+        fgCtx.save();
+        fgCtx.globalCompositeOperation = "screen";
+        updateAndDrawParticles(fgCtx, dt, true, timeSec);
+        fgCtx.restore();
+
+        requestAnimationFrame(render);
+      }
+
+      /* ---------------------------------------------------------------
+         Bootstrap
+      --------------------------------------------------------------- */
+      window.addEventListener("resize", resize);
+
+      createDustSprites();
+      createShardSprites();
+      resize();
+      updateCountdown();
+      setInterval(updateCountdown, 200);
+      requestAnimationFrame(render);
+    })();
+  </script>
+</body>
+</html>
